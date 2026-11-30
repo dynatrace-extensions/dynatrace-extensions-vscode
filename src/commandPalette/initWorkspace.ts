@@ -104,6 +104,11 @@ const EXAMPLE_SELECTION = {
   wmi_example: { label: "WMI" },
 };
 
+/** All example extensions live in one repo, one folder per datasource under EXAMPLES_DIR. */
+const EXAMPLES_REPO_ZIP_URL =
+  "https://github.com/dynatrace-extensions/extensions-examples/archive/refs/heads/main.zip";
+const EXAMPLES_DIR = "vscode";
+
 export const initWorkspaceWorkflow = async () => {
   const context = getActivationContext();
   if ((await checkWorkspaceOpen()) && (await checkTenantConnected())) {
@@ -330,23 +335,19 @@ export async function initWorkspace(dt: DynatraceClient, callback?: () => unknow
               await pythonExampleExtensionSetup(rootPath, progress);
               break;
             case EXAMPLE_SELECTION.sql_example:
-              await declarativeExampleExtensionSetup(rootPath, "sql", "sql-vscode-example");
+              await declarativeExampleExtensionSetup(rootPath, "sql");
               break;
             case EXAMPLE_SELECTION.jmx_example:
-              await declarativeExampleExtensionSetup(rootPath, "jmx", "jmx-vscode-example");
+              await declarativeExampleExtensionSetup(rootPath, "jmx");
               break;
             case EXAMPLE_SELECTION.prometheus_example:
-              await declarativeExampleExtensionSetup(
-                rootPath,
-                "prometheus",
-                "prometheus-vscode-example",
-              );
+              await declarativeExampleExtensionSetup(rootPath, "prometheus");
               break;
             case EXAMPLE_SELECTION.snmp_example:
-              await declarativeExampleExtensionSetup(rootPath, "snmp", "snmp-vscode-example");
+              await declarativeExampleExtensionSetup(rootPath, "snmp");
               break;
             case EXAMPLE_SELECTION.wmi_example:
-              await declarativeExampleExtensionSetup(rootPath, "wmi", "wmi-vscode-example");
+              await declarativeExampleExtensionSetup(rootPath, "wmi");
               break;
           }
           break;
@@ -446,10 +447,9 @@ async function pythonExampleExtensionSetup(
     increment?: number;
   }>,
 ) {
-  const extensionName = "python-vscode-example";
   const fnLogTrace = [...logTrace, "pythonExampleExtensionSetup"];
   logger.debug("Setting up the example python extension", ...fnLogTrace);
-  await unzipExampleExtension(fnLogTrace, rootPath, "python", extensionName);
+  await unzipExampleExtension(fnLogTrace, rootPath, "python");
   // Get correct python env
   const envOptions = await getPythonVenvOpts();
   // Check: dt-sdk available?
@@ -473,36 +473,25 @@ async function pythonExampleExtensionSetup(
  * Downloads the extension files from the github repo as a zip and unpacks them.
  * @param rootPath path of the workspace (extension is created in its root)
  * @param dataSource dataSource of the declarative extension being used.
- * @param extensionName name of the extension repository
  * @returns
  */
-async function declarativeExampleExtensionSetup(
-  rootPath: string,
-  dataSource: string,
-  extensionName: string,
-) {
+async function declarativeExampleExtensionSetup(rootPath: string, dataSource: string) {
   const fnLogTrace = [...logTrace, "decalarativeExampleExtensionSetup"];
   logger.debug(`Setting up the example ${dataSource} extension`, ...fnLogTrace);
-  await unzipExampleExtension(fnLogTrace, rootPath, dataSource, extensionName);
+  await unzipExampleExtension(fnLogTrace, rootPath, dataSource);
   await changeSchemaExampleExtension(fnLogTrace);
 }
 
 /**
- * Downloads and unzips the example extensions from github into the rootpath
+ * Downloads the examples repo from github and unzips the chosen example into the rootpath
  * @param fnLogTrace log trace
  * @param rootPath path of the workspace (extension is created in its root)
- * @param dataSource dataSource of the declarative extension being used.
- * @param extensionName name of the extension repository
+ * @param dataSource dataSource of the example, which is also its folder under EXAMPLES_DIR.
  * @returns
  */
-async function unzipExampleExtension(
-  fnLogTrace: string[],
-  rootPath: string,
-  dataSource: string,
-  extensionName: string,
-) {
+async function unzipExampleExtension(fnLogTrace: string[], rootPath: string, dataSource: string) {
   // 'Clone' repo from github
-  const url = `https://github.com/dynatrace-extensions/${extensionName}/archive/refs/heads/main.zip`;
+  const url = EXAMPLES_REPO_ZIP_URL;
   try {
     const resp = await axios.get<ArrayBuffer>(url, { responseType: "arraybuffer" });
     if (resp.status === 200) {
@@ -514,10 +503,13 @@ async function unzipExampleExtension(
         const files = zip.files;
         for (const relativePath in files) {
           const file = files[relativePath];
-          // Unpack the directory to the rootPath directly.
-          const pathArr = relativePath.split(path.sep);
-          pathArr[0] = `.${path.sep}`;
-          const newPath = pathArr.join(path.sep);
+          // Zip entries always use "/", e.g. "extensions-examples-main/vscode/sql/README.md".
+          // Keep only the chosen example and unpack its contents to the rootPath directly.
+          const [, examplesDir, exampleDir, ...rest] = relativePath.split("/");
+          if (examplesDir !== EXAMPLES_DIR || exampleDir !== dataSource || rest.length === 0) {
+            continue;
+          }
+          const newPath = path.join(...rest);
           if (file) {
             const filePath = path.join(rootPath, newPath);
             if (file.dir) {
